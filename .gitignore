@@ -102,3 +102,9 @@ graphify-out/*
 start-dev-silent.cjs
 debug.log
 .scratch/
+
+# Windows packaging build outputs
+packaging/windows/dist/
+packaging/windows/.lazy-runtime/
+packaging/windows/launcher/bin/
+packaging/windows/launcher/obj/

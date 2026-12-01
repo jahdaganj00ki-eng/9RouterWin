@@ -1,0 +1,161 @@
+name: Build Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing vX.Y.Z tag to publish"
+        required: true
+        type: string
+
+concurrency:
+  group: windows-release-${{ github.repository }}
+  cancel-in-progress: false
+  queue: max
+
+env:
+  NODE_VERSION: "22.23.4"
+
+jobs:
+  build:
+    name: Build Windows x64 installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref_name }}
+          fetch-depth: 1
+
+      - name: Validate tag and package versions
+        id: release
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${RELEASE_TAG}"
+          version="${tag#v}"
+          node -e '
+            const fs = require("fs");
+            const version = process.argv[1];
+            const root = require("./package.json").version;
+            const cli = require("./cli/package.json").version;
+            if (root !== version) { console.error(`package.json ${root} != tag ${version}`); process.exit(1); }
+            if (cli !== version) { console.error(`cli/package.json ${cli} != tag ${version}`); process.exit(1); }
+            console.log(`validated ${version}`);
+          ' "$version"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          architecture: x64
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Assemble runtime (portable node + standalone app)
+        shell: pwsh
+        run: ./packaging/windows/assemble-runtime.ps1
+
+      - name: Build native launcher (C# net48)
+        shell: pwsh
+        run: |
+          dotnet build ./packaging/windows/launcher/9RouterLauncher.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw "dotnet build failed" }
+
+      - name: Copy launcher outputs into staging
+        shell: pwsh
+        run: |
+          $stage = Join-Path $PWD 'packaging\windows\dist\9Router'
+          $bin   = Join-Path $PWD 'packaging\windows\launcher\bin\Release\net48'
+          if (-not (Test-Path $bin)) { throw "launcher build output missing: $bin" }
+          # Copy the launcher exe + all managed DLLs it needs at runtime
+          # (Microsoft.Web.WebView2.Core.dll AND Microsoft.Web.WebView2.WinForms.dll) + config.
+          Copy-Item (Join-Path $bin '*') $stage -Force
+          # Ensure the native WebView2 loader (x64) is present next to the exe.
+          $loader = Join-Path $stage 'WebView2Loader.dll'
+          if (-not (Test-Path $loader)) {
+            $src = Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.web.webview2\*\runtimes\win-x64\native\WebView2Loader.dll" |
+                   Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+            if (-not $src) { throw "WebView2Loader.dll not found" }
+            Copy-Item $src $loader -Force
+          }
+          if (-not (Test-Path (Join-Path $stage 'Microsoft.Web.WebView2.WinForms.dll'))) { throw "WebView2 WinForms assembly missing" }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed" }
+
+      - name: Build installer
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          $iscc = Get-ChildItem 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe','C:\Program Files\Inno Setup 6\ISCC.exe' -ErrorAction SilentlyContinue |
+                  Select-Object -First 1 -ExpandProperty FullName
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          & $iscc 'packaging\windows\installer\9router.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+
+      - name: Smoke test (silent install -> health -> cleanup)
+        shell: pwsh
+        run: |
+          $installer = Join-Path $PWD 'packaging\windows\dist\9RouterSetup-x64.exe'
+          if (-not (Test-Path $installer)) { throw "installer missing: $installer" }
+          $installDir = Join-Path $env:LOCALAPPDATA 'Programs\9Router'
+          Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES','/NOCANCEL' -Wait
+          if (-not (Test-Path (Join-Path $installDir '9Router.exe'))) { throw "launcher not installed" }
+          Start-Process -FilePath (Join-Path $installDir '9Router.exe')
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            try {
+              $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:20128/api/health' -TimeoutSec 3
+              if ($r.StatusCode -eq 200) { $ok = $true; break }
+            } catch { }
+            Start-Sleep -Seconds 2
+          }
+          # cleanup regardless of outcome
+          Get-Process -Name '9Router','node' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          $uninst = Join-Path $installDir 'unins000.exe'
+          if (Test-Path $uninst) { Start-Process -FilePath $uninst -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -Wait }
+          if (-not $ok) { throw "health check failed" }
+          Write-Host "smoke test passed"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 9RouterSetup-x64
+          path: packaging/windows/dist/9RouterSetup-x64.exe
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'push' || inputs.release_tag != '' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          files: packaging/windows/dist/9RouterSetup-x64.exe
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Record footprint
+        shell: pwsh
+        run: |
+          $installer = Join-Path $PWD 'packaging\windows\dist\9RouterSetup-x64.exe'
+          $size = (Get-Item $installer).Length
+          "### Windows installer footprint" >> $env:GITHUB_STEP_SUMMARY
+          "- 9RouterSetup-x64.exe: $([math]::Round($size/1MB,1)) MB" >> $env:GITHUB_STEP_SUMMARY
