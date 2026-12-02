@@ -136,7 +136,7 @@ namespace NineRouter.Launcher
         private readonly IntPtr _job;
         private readonly LauncherConfig _config;
         private readonly TrayIcon _tray;
-        private readonly object _logLock = new object();
+        private static readonly object _logLock = new object();
         private Process _server;
         private WebViewWindow _window;
         private int _restarts;
@@ -250,7 +250,7 @@ namespace NineRouter.Launcher
                 _server.Start();
                 if (_job != IntPtr.Zero)
                 {
-                    Program.AssignProcessToJobObject(_job, _server.Handle.DangerousGetHandle());
+                    Program.AssignProcessToJobObject(_job, _server.Handle);
                 }
                 _server.BeginOutputReadLine();
                 _server.BeginErrorReadLine();
@@ -325,7 +325,7 @@ namespace NineRouter.Launcher
                     if (key == null) return;
                     if (enable)
                     {
-                        string exe = Environment.ProcessPath;
+                        string exe = Application.ExecutablePath;
                         key.SetValue("9Router", "\"" + exe + "\" --tray");
                     }
                     else
@@ -416,7 +416,7 @@ namespace NineRouter.Launcher
             return !string.Equals(latest, current, StringComparison.OrdinalIgnoreCase);
         }
 
-        private void Log(string message)
+        private static void Log(string message)
         {
             try
             {
