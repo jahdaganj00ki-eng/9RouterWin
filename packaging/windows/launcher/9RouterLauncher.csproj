@@ -8,6 +8,7 @@
     <AssemblyName>9Router</AssemblyName>
     <RootNamespace>NineRouter.Launcher</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>9router.ico</ApplicationIcon>
     <Deterministic>true</Deterministic>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>

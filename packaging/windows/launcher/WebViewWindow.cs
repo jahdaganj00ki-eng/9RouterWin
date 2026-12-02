@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -12,6 +13,7 @@ namespace NineRouter.Launcher
         public WebViewWindow(string url)
         {
             Text = "9Router";
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Width = 1200;
             Height = 820;
             StartPosition = FormStartPosition.CenterScreen;

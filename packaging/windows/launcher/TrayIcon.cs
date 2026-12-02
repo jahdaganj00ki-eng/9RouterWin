@@ -35,7 +35,7 @@ namespace NineRouter.Launcher
             _menu.Items.Add(exitItem);
 
             _icon = new NotifyIcon();
-            _icon.Icon = SystemIcons.Application;
+            _icon.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             _icon.ContextMenuStrip = _menu;
             _icon.DoubleClick += (s, e) => { if (OpenDashboard != null) OpenDashboard(s, e); };
             // Non-interactive sessions (e.g. CI) may not have a shell; never fail hard.

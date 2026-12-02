@@ -26,6 +26,7 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+SetupIconFile=..\launcher\9router.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
