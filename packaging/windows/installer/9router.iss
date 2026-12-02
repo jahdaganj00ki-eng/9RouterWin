@@ -26,8 +26,6 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Deep node_modules trees + per-user install: enable long paths.
-LongPathsEnabled=yes
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
