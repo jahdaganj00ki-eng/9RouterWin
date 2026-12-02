@@ -105,6 +105,6 @@ debug.log
 
 # Windows packaging build outputs
 packaging/windows/dist/
-packaging/windows/.lazy-runtime/
+packaging/windows/lazy-runtime/
 packaging/windows/launcher/bin/
 packaging/windows/launcher/obj/

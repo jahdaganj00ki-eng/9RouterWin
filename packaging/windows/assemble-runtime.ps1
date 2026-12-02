@@ -89,12 +89,13 @@ foreach ($f in @('deepseek-pow-worker.mjs','deepseek-pow-hash.js')) {
 
 Write-Host "==> Installing lazy runtime deps (wreq-js, playwright-core) in isolation"
 # lazyRuntime.js needs these resolvable from app node_modules; bundled node.exe has no npm.
-$LazyDir = Join-Path $PSScriptRoot '.lazy-runtime'
+# Dir name must be a valid npm package name (no leading dot), so use 'lazy-runtime'.
+$LazyDir = Join-Path $PSScriptRoot 'lazy-runtime'
 if (Test-Path $LazyDir) { Remove-Item -Recurse -Force $LazyDir }
 New-Item -ItemType Directory -Force -Path $LazyDir | Out-Null
+Set-Content -Path (Join-Path $LazyDir 'package.json') -Value '{"name":"9router-lazy-runtime","private":true}' -Encoding utf8
 Push-Location $LazyDir
 try {
-    npm init -y | Out-Null
     npm install --no-save --no-audit --no-fund wreq-js playwright-core
     if ($LASTEXITCODE -ne 0) { throw "lazy runtime npm install failed ($LASTEXITCODE)" }
 } finally {
